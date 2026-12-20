@@ -1,0 +1,1049 @@
+{
+  "name": "Email & Calendar Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {},
+        "options": {}
+      },
+      "id": "eb020d00-1f3f-4bc2-be4f-a7ac7fa0e334",
+      "name": "Gmail Trigger",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        224
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "TDPBiEAodtv0FamK",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "email-sender",
+              "name": "sender",
+              "value": "={{ $json.from?.value?.[0]?.address || $json.from?.text || $json.headers?.from || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "email-subject",
+              "name": "subject",
+              "value": "={{ $json.subject || '(No Subject)' }}",
+              "type": "string"
+            },
+            {
+              "id": "email-body",
+              "name": "body",
+              "value": "={{ $json.text || $json.snippet || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "email-thread",
+              "name": "threadId",
+              "value": "={{ $json.threadId || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "email-received",
+              "name": "receivedAt",
+              "value": "={{ $json.date || $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "534de0be-b322-4571-8c67-86ce04df7979",
+      "name": "Normalize Email Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Current Date/Time (ISO): {{ $now.toISO() }}\nFrom: {{ $json.sender }}\nSubject: {{ $json.subject }}\nReceived At: {{ $json.receivedAt }}\n\nEmail Body:\n{{ $json.body }}",
+        "options": {
+          "systemMessage": "You are an intelligent Email & Calendar Agent.\n\nAnalyze the incoming email and return ONLY structured JSON matching the required schema.\n\nTasks:\n1. Classify the email into exactly one category: 'Meeting Request', 'Important / Urgent', 'Action Required', 'Information Only', 'Follow-Up', or 'Low Priority'.\n2. Determine if it is a meeting request (is_meeting_request: true/false).\n3. Extract action items, deadlines, and whether it should be flagged for human attention (requires_human_flag).\n4. Draft a polite, professional reply.\n5. If it is a meeting request, extract meeting_details: purpose, preferred_date (YYYY-MM-DD, resolved relative to Current Date/Time), preferred_time (HH:MM in 24h format, default '10:00' if unspecified), duration_minutes (default 30), participants (include sender email), timezone (IANA timezone like 'Asia/Kolkata' or 'UTC'), and any scheduling constraints."
+        }
+      },
+      "id": "b3a6a632-eeaa-4d3f-b3d1-35ae9fce373d",
+      "name": "Email Classifier & Extractor Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        464,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "model": "qwen/qwen3.8-27b",
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "id": "56ced519-b196-402a-9096-0a75363f1fb1",
+      "name": "Groq Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        416,
+        464
+      ],
+      "credentials": {
+        "groqApi": {
+          "id": "xkTbxzIYsHRmrX1j",
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"category\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"Meeting Request\",\n        \"Important / Urgent\",\n        \"Action Required\",\n        \"Information Only\",\n        \"Follow-Up\",\n        \"Low Priority\"\n      ]\n    },\n    \"is_meeting_request\": {\n      \"type\": \"boolean\"\n    },\n    \"priority\": {\n      \"type\": \"string\",\n      \"enum\": [\"high\", \"medium\", \"low\"]\n    },\n    \"requires_human_flag\": {\n      \"type\": \"boolean\"\n    },\n    \"action_items\": {\n      \"type\": \"array\",\n      \"items\": { \"type\": \"string\" }\n    },\n    \"deadline\": {\n      \"type\": \"string\"\n    },\n    \"draft_reply\": {\n      \"type\": \"string\"\n    },\n    \"meeting_details\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"purpose\": { \"type\": \"string\" },\n        \"preferred_date\": { \"type\": \"string\" },\n        \"preferred_time\": { \"type\": \"string\" },\n        \"duration_minutes\": { \"type\": \"number\" },\n        \"participants\": {\n          \"type\": \"array\",\n          \"items\": { \"type\": \"string\" }\n        },\n        \"timezone\": { \"type\": \"string\" },\n        \"constraints\": { \"type\": \"string\" }\n      },\n      \"required\": [\"purpose\", \"preferred_date\", \"preferred_time\", \"duration_minutes\", \"participants\", \"timezone\"]\n    }\n  },\n  \"required\": [\n    \"category\",\n    \"is_meeting_request\",\n    \"priority\",\n    \"requires_human_flag\",\n    \"action_items\",\n    \"draft_reply\"\n  ]\n}"
+      },
+      "id": "508c67cc-4ee4-4cb7-b8c2-107f1db81fd5",
+      "name": "Structured Output Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        640,
+        464
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $json.output ?? $json;\nlet parsed = raw;\n\nif (typeof raw === 'string') {\n  const cleaned = raw\n    .replace(/^```(?:json)?\\s*/i, '')\n    .replace(/\\s*```$/i, '')\n    .trim();\n  const match = cleaned.match(/\\{[\\s\\S]*\\}/);\n  parsed = JSON.parse(match ? match[0] : cleaned);\n}\n\nconst email = $('Normalize Email Data').first().json;\nconst details = parsed.meeting_details || {};\nconst duration = Number(details.duration_minutes) > 0 ? Number(details.duration_minutes) : 30;\nconst tz = details.timezone || 'UTC';\nconst now = new Date();\nconst defaultDate = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);\nconst prefDate = /^\\d{4}-\\d{2}-\\d{2}$/.test(details.preferred_date || '') ? details.preferred_date : defaultDate;\nconst prefTime = /^\\d{2}:\\d{2}$/.test(details.preferred_time || '') ? details.preferred_time : '10:00';\nconst windowStart = new Date(`${prefDate}T00:00:00.000Z`).toISOString();\nconst windowEnd = new Date(new Date(`${prefDate}T00:00:00.000Z`).getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();\n\nreturn [\n  {\n    json: {\n      ...parsed,\n      meeting_details: parsed.meeting_details ?? null,\n      duration_minutes: duration,\n      timezone: tz,\n      preferred_date: prefDate,\n      preferred_time: prefTime,\n      window_start: windowStart,\n      window_end: windowEnd,\n      email,\n    },\n  },\n];"
+      },
+      "id": "a3628664-38c3-4d4c-a8d7-8811d6ee3d90",
+      "name": "Parse & Normalize AI Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        736,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-meeting-req",
+              "leftValue": "={{ $json.is_meeting_request }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d7e249c3-5a8d-421b-83b4-226cec43ea62",
+      "name": "Is Meeting Request?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        976,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "value": "primary",
+          "mode": "list",
+          "cachedResultName": "Primary"
+        },
+        "returnAll": true,
+        "timeMin": "={{ $json.windowStart }}",
+        "timeMax": "={{ $json.windowEnd }}",
+        "options": {}
+      },
+      "id": "0c7bd2e9-d7e4-493e-a8b4-28c1f7a23aab",
+      "name": "Check Calendar Availability",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        1216,
+        96
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "NKhepk0idVsqVwMn",
+          "name": "Google Calendar account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const parsed = $('Parse & Normalize AI Output').first().json;\nconst details = parsed.meeting_details;\nconst durationMs = details.duration_minutes * 60 * 1000;\nconst bufferMs = 15 * 60 * 1000;\n\nlet tz = details.timezone || 'UTC';\ntry {\n  new Intl.DateTimeFormat('en-US', { timeZone: tz });\n} catch {\n  tz = 'UTC';\n}\n\nconst events = $input.all()\n  .map(item => item.json)\n  .filter(ev => ev && (ev.start?.dateTime || ev.start?.date))\n  .map(ev => ({\n    start: new Date(ev.start.dateTime || `${ev.start.date}T00:00:00Z`).getTime() - bufferMs,\n    end: new Date(ev.end.dateTime || `${ev.end.date}T23:59:59Z`).getTime() + bufferMs,\n    summary: ev.summary || ''\n  }));\n\nfunction getLocalParts(ms, timeZone) {\n  const fmt = new Intl.DateTimeFormat('en-US', {\n    timeZone,\n    year: 'numeric',\n    month: '2-digit',\n    day: '2-digit',\n    weekday: 'short',\n    hour: '2-digit',\n    minute: '2-digit',\n    hour12: false\n  });\n  const parts = Object.fromEntries(fmt.formatToParts(new Date(ms)).map(p => [p.type, p.value]));\n  return {\n    year: Number(parts.year),\n    month: Number(parts.month),\n    day: Number(parts.day),\n    weekday: parts.weekday,\n    hour: Number(parts.hour === '24' ? '0' : parts.hour),\n    minute: Number(parts.minute)\n  };\n}\n\nfunction zonedWallTimeToUtcMs(dateStr, timeStr, timeZone) {\n  const [y, m, d] = dateStr.split('-').map(Number);\n  const [hh, mm] = timeStr.split(':').map(Number);\n  const utcGuess = Date.UTC(y, m - 1, d, hh, mm, 0);\n  const lp = getLocalParts(utcGuess, timeZone);\n  const localAsUtc = Date.UTC(lp.year, lp.month - 1, lp.day, lp.hour, lp.minute, 0);\n  return utcGuess - (localAsUtc - utcGuess);\n}\n\nfunction isWithinWorkingHours(startMs, endMs, timeZone) {\n  const s = getLocalParts(startMs, timeZone);\n  const e = getLocalParts(endMs, timeZone);\n  if (s.weekday === 'Sat' || s.weekday === 'Sun') return false;\n  const startMin = s.hour * 60 + s.minute;\n  const endMin = e.hour * 60 + e.minute;\n  return startMin >= 9 * 60 && endMin <= 18 * 60 && endMin > startMin;\n}\n\nfunction hasConflict(startMs, endMs) {\n  return events.some(ev => startMs < ev.end && endMs > ev.start);\n}\n\nconst requestedStartMs = zonedWallTimeToUtcMs(details.preferred_date, details.preferred_time, tz);\nconst requestedEndMs = requestedStartMs + durationMs;\n\nconst isRequestedFree = !hasConflict(requestedStartMs, requestedEndMs) && isWithinWorkingHours(requestedStartMs, requestedEndMs, tz);\n\nlet altStartMs = null;\nlet altEndMs = null;\nif (!isRequestedFree) {\n  const stepMs = 30 * 60 * 1000;\n  const maxSearchMs = requestedStartMs + 5 * 24 * 60 * 60 * 1000;\n  for (let candidate = requestedStartMs; candidate < maxSearchMs; candidate += stepMs) {\n    const candidateEnd = candidate + durationMs;\n    if (isWithinWorkingHours(candidate, candidateEnd, tz) && !hasConflict(candidate, candidateEnd)) {\n      altStartMs = candidate;\n      altEndMs = candidateEnd;\n      break;\n    }\n  }\n}\n\nreturn [\n  {\n    json: {\n      ...parsed,\n      isAvailable: isRequestedFree,\n      slotStart: new Date(requestedStartMs).toISOString(),\n      slotEnd: new Date(requestedEndMs).toISOString(),\n      alternativeStart: altStartMs ? new Date(altStartMs).toISOString() : '',\n      alternativeEnd: altEndMs ? new Date(altEndMs).toISOString() : ''\n    }\n  }\n];"
+      },
+      "id": "d810c7a0-b990-49e5-95a6-b25e4fa5fbd0",
+      "name": "Handle Time Zone + Working Hours",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1456,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-slot-available",
+              "leftValue": "={{ $json.isAvailable }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a281c683-d501-4a0c-9bd4-3ab08c536e32",
+      "name": "Is Slot Available?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1696,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "calendar": {
+          "__rl": true,
+          "value": "primary",
+          "mode": "list",
+          "cachedResultName": "Primary"
+        },
+        "start": "={{ $json.slotStart }}",
+        "end": "={{ $json.slotEnd }}",
+        "additionalFields": {
+          "attendees": [
+            "={{ $json.from || 'sriyunesh26@gmail.com' }}"
+          ],
+          "description": "=Scheduled automatically by Email & Calendar Agent.\nConstraints: {{ $json.meeting_details.constraints }}",
+          "summary": "={{ $json.meeting_details.purpose }}"
+        }
+      },
+      "id": "97fccf7e-1743-4b1d-b363-fd5344f72a25",
+      "name": "Book Meeting",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        1968,
+        0
+      ],
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "NKhepk0idVsqVwMn",
+          "name": "Google Calendar account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Handle Time Zone + Working Hours').first().json.sender }}",
+        "subject": "=Meeting Confirmed: {{ $('Handle Time Zone + Working Hours').first().json.meeting_details.purpose }}",
+        "emailType": "text",
+        "message": "=Hi,\n\nYour meeting has been scheduled.\n\nTitle: {{ $('Handle Time Zone + Working Hours').first().json.meeting_details.purpose }}\nStart: {{ $('Handle Time Zone + Working Hours').first().json.slotStart }}\nEnd: {{ $('Handle Time Zone + Working Hours').first().json.slotEnd }}\nTime Zone: {{ $('Handle Time Zone + Working Hours').first().json.meeting_details.timezone }}\nCalendar Link: {{ $json.htmlLink || 'See Google Calendar invite' }}\n\nPlease reply to this email to confirm your attendance.\n\nBest regards,\nEmail & Calendar Agent",
+        "options": {}
+      },
+      "id": "d6eed96d-a7a0-494c-9bab-09111baa34aa",
+      "name": "Send Confirmation",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2208,
+        0
+      ],
+      "webhookId": "a43436b5-dce7-4b41-9651-229da931ad30",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "TDPBiEAodtv0FamK",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Normalize Email Data').item.json.email || $json.sender || 'sriyunesh26@gmail.com' }}, or a plain sriyunesh26@gmail.com",
+        "subject": "=Re: {{ $json.subject }} — Alternative Meeting Time",
+        "emailType": "text",
+        "message": "=Hi,\n\nThe requested time slot ({{ $json.slotStart }}) is unavailable or outside working hours.\n\n{{ $json.alternativeStart ? 'The next available slot is: ' + $json.alternativeStart + ' to ' + $json.alternativeEnd + ' (' + $json.meeting_details.timezone + ').' : 'Please share a few alternative times during working hours (09:00–18:00, Mon–Fri).' }}\n\nLet me know if this works for you!\n\nBest regards,\nEmail & Calendar Agent",
+        "options": {}
+      },
+      "id": "e0170085-ba18-4140-928e-7b3bf5a47687",
+      "name": "Propose Alternative Time",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1968,
+        224
+      ],
+      "webhookId": "e63cf244-8217-4b6f-b6b7-588f8de913cc",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "TDPBiEAodtv0FamK",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const meeting = $('Handle Time Zone + Working Hours').first().json;\nconst booked = $('Book Meeting').first().json;\nconst startMs = new Date(meeting.slotStart).getTime();\nconst nowMs = Date.now();\n\nconst clampTime = (offsetMs) => new Date(Math.max(nowMs + 5000, startMs - offsetMs)).toISOString();\n\nreturn [\n  {\n    json: {\n      purpose: meeting.meeting_details.purpose,\n      sender: meeting.sender,\n      participants: meeting.meeting_details.participants.join(', '),\n      slotStart: meeting.slotStart,\n      timezone: meeting.meeting_details.timezone,\n      meetingLink: booked.hangoutLink || booked.htmlLink || 'See calendar invite',\n      remind24h: clampTime(24 * 60 * 60 * 1000),\n      remind1h: clampTime(60 * 60 * 1000),\n      remind10m: clampTime(10 * 60 * 1000),\n      bookedEpoch: Math.floor(nowMs / 1000)\n    }\n  }\n];"
+      },
+      "id": "91d5e943-8ace-4f57-9c9a-6acc07700a51",
+      "name": "Compute Reminder Schedule",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2448,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resume": "specificTime",
+        "dateTime": "={{ $json.remind24h }}"
+      },
+      "id": "a27acbcb-fc09-42cc-ba44-a50a71d20998",
+      "name": "Wait 24h Before",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2688,
+        0
+      ],
+      "webhookId": "a17f9c5f-752b-43ab-87e0-4fd8592998b9"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Compute Reminder Schedule').first().json.sender }}",
+        "subject": "=24h Reminder: {{ $('Compute Reminder Schedule').first().json.purpose }}",
+        "emailType": "text",
+        "message": "=24-Hour Smart Meeting Reminder\n\nTitle: {{ $('Compute Reminder Schedule').first().json.purpose }}\nWhen: {{ $('Compute Reminder Schedule').first().json.slotStart }} ({{ $('Compute Reminder Schedule').first().json.timezone }})\nParticipants: {{ $('Compute Reminder Schedule').first().json.participants }}\nMeeting Link: {{ $('Compute Reminder Schedule').first().json.meetingLink }}\n\nPreparation: Please review any relevant documents or agenda items ahead of tomorrow's discussion.",
+        "options": {}
+      },
+      "id": "35dc88e9-e4db-4e3c-b3cd-43903ea04909",
+      "name": "Send 24h Reminder",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2928,
+        0
+      ],
+      "webhookId": "3602b6cb-59b7-473b-a485-9ccede1489be",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "TDPBiEAodtv0FamK",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resume": "specificTime",
+        "dateTime": "={{ $('Compute Reminder Schedule').first().json.remind1h }}"
+      },
+      "id": "0a849b6e-26bd-49b7-81a5-fcc3f3bede36",
+      "name": "Wait 1h Before",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        3168,
+        0
+      ],
+      "webhookId": "eacf6d0c-6162-4cb1-9e44-995a77dba99f"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Compute Reminder Schedule').first().json.sender }}",
+        "subject": "=1h Reminder: {{ $('Compute Reminder Schedule').first().json.purpose }}",
+        "emailType": "text",
+        "message": "=1-Hour Smart Meeting Reminder\n\nTitle: {{ $('Compute Reminder Schedule').first().json.purpose }}\nStarts At: {{ $('Compute Reminder Schedule').first().json.slotStart }}\nParticipants: {{ $('Compute Reminder Schedule').first().json.participants }}\nJoin Link: {{ $('Compute Reminder Schedule').first().json.meetingLink }}",
+        "options": {}
+      },
+      "id": "0f19148c-35e3-4221-8378-4634ddd2e5bf",
+      "name": "Send 1h Reminder",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        3408,
+        0
+      ],
+      "webhookId": "386ac75e-230c-4bb5-84c3-cd48f59358cc",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "TDPBiEAodtv0FamK",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resume": "specificTime",
+        "dateTime": "={{ $('Compute Reminder Schedule').first().json.remind10m }}"
+      },
+      "id": "6e6820f6-b511-49a5-b11b-967f7ba9b80d",
+      "name": "Wait 10m Before",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        3648,
+        0
+      ],
+      "webhookId": "03d9fa74-266e-4cb4-8a38-056dea9a627a"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Compute Reminder Schedule').first().json.sender }}",
+        "subject": "=Starting in 10 mins: {{ $('Compute Reminder Schedule').first().json.purpose }}",
+        "emailType": "text",
+        "message": "=10-Minute Reminder\n\nYour meeting \"{{ $('Compute Reminder Schedule').first().json.purpose }}\" starts in 10 minutes.\nJoin Link: {{ $('Compute Reminder Schedule').first().json.meetingLink }}",
+        "options": {}
+      },
+      "id": "9615e63c-d393-427a-ae8c-3cf9cb70e4a8",
+      "name": "Send 10m Reminder",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        3888,
+        0
+      ],
+      "webhookId": "c057a92c-abc0-4192-9562-cba652c92ee2",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "TDPBiEAodtv0FamK",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "limit": 5,
+        "filters": {
+          "q": "=from:{{ $('Compute Reminder Schedule').first().json.sender }} after:{{ $('Compute Reminder Schedule').first().json.bookedEpoch }}"
+        }
+      },
+      "id": "e90ec138-0fe7-40fc-916b-7cce5da16bdb",
+      "name": "Check Attendee Response",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        4128,
+        0
+      ],
+      "alwaysOutputData": true,
+      "webhookId": "3f1bd58b-881e-4bd3-a7b4-cf34d45558f5",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "TDPBiEAodtv0FamK",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-no-reply",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e068ca73-5102-49d7-ad93-0388d8481e7d",
+      "name": "No Response?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4368,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Compute Reminder Schedule').first().json.sender }}",
+        "subject": "=ESCALATION: No Confirmation Received — {{ $('Compute Reminder Schedule').first().json.purpose }}",
+        "emailType": "text",
+        "message": "=Escalation Notice\n\nNo confirmation reply was received from {{ $('Compute Reminder Schedule').first().json.sender }} before the meeting \"{{ $('Compute Reminder Schedule').first().json.purpose }}\" ({{ $('Compute Reminder Schedule').first().json.slotStart }}).\n\nPlease follow up directly or confirm attendance.",
+        "options": {}
+      },
+      "id": "287b8dc6-d59d-4f79-b884-4a02d7236a3c",
+      "name": "Escalate If No Response",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        4608,
+        0
+      ],
+      "webhookId": "788bf45b-c120-408c-b0dd-cece7cc68f42",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "TDPBiEAodtv0FamK",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "subject": "=Re: {{ $json.subject }}",
+        "message": "={{ $json.draft_reply }}",
+        "options": {
+          "threadId": "={{ $json.threadId }}",
+          "sendTo": "={{ $json.sender }}"
+        }
+      },
+      "id": "b5a0840b-91b5-482a-b234-cb2d2f363a36",
+      "name": "Create Draft Reply",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1216,
+        384
+      ],
+      "webhookId": "015dbc65-a5f3-4a0f-b540-df2866d9c75c",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "TDPBiEAodtv0FamK",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1sDo0wN61--_xPGWU7yFt0wjlFgw-TkEqgvB8EoPselk",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "=Sheet1",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $now.toISO()}}",
+            "from": "={{ $('Normalize Email Data').item.json.from || $('Gmail Trigger').item.json.from }}",
+            "subject": "={{ $('Normalize Email Data').item.json.subject || $('Gmail Trigger').item.json.subject }}",
+            "category": "={{ $('Parse & Normalize AI Output').item.json.category || '' }}",
+            "is_meeting_request": "={{ $('Parse & Normalize AI Output').item.json.is_meeting_request }}",
+            "draft_id": "={{ $('Create Draft Reply').isExecuted ? $('Create Draft Reply').item.json.id : 'N/A' }}",
+            "thread_id": "={{ $json.threadId || $('Normalize Email Data').item.json.threadId }}",
+            "summary": "= {{ $('Email Classifier & Extractor Agent').item.json.output.action_items?.[0] || $('Normalize Email Data').item.json.body || '' }}",
+            "tokens_used": "={{ $('Email Classifier & Extractor Agent').item.json.tokenUsage?.totalTokens ?? 'N/A' }}",
+            "status": "={{ $json.labelIds?.includes('SENT') ? 'Booked' : 'Logged' }}"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "from",
+              "displayName": "from",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "subject",
+              "displayName": "subject",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "category",
+              "displayName": "category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "is_meeting_request",
+              "displayName": "is_meeting_request",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "draft_id",
+              "displayName": "draft_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "thread_id",
+              "displayName": "thread_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "summary",
+              "displayName": "summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "tokens_used",
+              "displayName": "tokens_used",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "0850d558-e8f0-4462-8d2a-8b9f66c67a1c",
+      "name": "Log to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1488,
+        384
+      ],
+      "retryOnFail": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "IzKiqSPvMsXWcizM",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "pinData": {
+    "Gmail Trigger": [
+      {
+        "json": {
+          "id": "msg_test_001",
+          "threadId": "thread_test_001",
+          "labelIds": [
+            "INBOX",
+            "UNREAD"
+          ],
+          "snippet": "Hi, can we schedule a 30-minute meeting tomorrow afternoon to review the Q1 roadmap?",
+          "internalDate": "1766248680000",
+          "payload": {
+            "mimeType": "text/plain",
+            "headers": [
+              {
+                "name": "From",
+                "value": "Sri Yunesh <sriyunesh26@gmail.com>"
+              },
+              {
+                "name": "To",
+                "value": "sriyunesh.r.2025.it@rajalakshmi.edu.in"
+              },
+              {
+                "name": "Subject",
+                "value": "Test: 30-minute Q1 roadmap meeting"
+              },
+              {
+                "name": "Date",
+                "value": "Sun, 20 Dec 2026 21:58:00 +0530"
+              }
+            ],
+            "body": {
+              "data": "SGksIGNhbiB3ZSBzY2hlZHVsZSBhIDMwLW1pbnV0ZSBtZWV0aW5nIHRvbW9ycm93IGFmdGVybm9vbiB0byByZXZpZXcgdGhlIFFSMSByb2FkbWFwPw=="
+            }
+          },
+          "from": "sriyunesh26@gmail.com",
+          "subject": "Test: 30-minute Q1 roadmap meeting",
+          "text": "Hi, can we schedule a 30-minute meeting tomorrow afternoon to review the Q1 roadmap?"
+        }
+      }
+    ]
+  },
+  "connections": {
+    "Gmail Trigger": {
+      "main": [
+        [
+          {
+            "node": "Normalize Email Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Email Data": {
+      "main": [
+        [
+          {
+            "node": "Email Classifier & Extractor Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Email Classifier & Extractor Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        []
+      ]
+    },
+    "Email Classifier & Extractor Agent": {
+      "main": [
+        [
+          {
+            "node": "Parse & Normalize AI Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse & Normalize AI Output": {
+      "main": [
+        [
+          {
+            "node": "Is Meeting Request?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Meeting Request?": {
+      "main": [
+        [
+          {
+            "node": "Check Calendar Availability",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create Draft Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Calendar Availability": {
+      "main": [
+        [
+          {
+            "node": "Handle Time Zone + Working Hours",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handle Time Zone + Working Hours": {
+      "main": [
+        [
+          {
+            "node": "Is Slot Available?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Slot Available?": {
+      "main": [
+        [
+          {
+            "node": "Book Meeting",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Propose Alternative Time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Book Meeting": {
+      "main": [
+        [
+          {
+            "node": "Send Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Confirmation": {
+      "main": [
+        [
+          {
+            "node": "Compute Reminder Schedule",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute Reminder Schedule": {
+      "main": [
+        [
+          {
+            "node": "Wait 24h Before",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 24h Before": {
+      "main": [
+        [
+          {
+            "node": "Send 24h Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send 24h Reminder": {
+      "main": [
+        [
+          {
+            "node": "Wait 1h Before",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 1h Before": {
+      "main": [
+        [
+          {
+            "node": "Send 1h Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send 1h Reminder": {
+      "main": [
+        [
+          {
+            "node": "Wait 10m Before",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 10m Before": {
+      "main": [
+        [
+          {
+            "node": "Send 10m Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send 10m Reminder": {
+      "main": [
+        [
+          {
+            "node": "Check Attendee Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Attendee Response": {
+      "main": [
+        [
+          {
+            "node": "No Response?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "No Response?": {
+      "main": [
+        [
+          {
+            "node": "Escalate If No Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Draft Reply": {
+      "main": [
+        [
+          {
+            "node": "Log to Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Propose Alternative Time": {
+      "main": [
+        [
+          {
+            "node": "Log to Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "d9d16941-8514-4dc3-9472-10015718d093",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "522d8539010d6bd0688cfa8b5b63d38d209f15e0794a27a905a90f47f79e22f0"
+  },
+  "nodeGroups": [],
+  "id": "XbrJ3RAjMF8mZpzA",
+  "tags": []
+}
